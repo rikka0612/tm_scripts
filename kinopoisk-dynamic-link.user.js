@@ -1,7 +1,7 @@
 
 // ==UserScript==
 // @name         Динамическая ссылка со страницы Кинопоиска
-// @namespace    http://tampermonkey.net
+// @namespace    https://github.com/rikka0612/tm_scripts/
 // @version      2.1
 // @description  Добавляет динамическую кнопку перехода на внешний ресурс со страниц фильмов и сериалов
 // @author       Вы
@@ -9,6 +9,8 @@
 // @match        *://kinopoisk.ru/*
 // @run-at       document-idle
 // @grant        none
+// @updateURL    https://github.com/rikka0612/tm_scripts/raw/refs/heads/main/kinopoisk-dynamic-link.user.js
+// @downloadURL  https://github.com/rikka0612/tm_scripts/raw/refs/heads/main/kinopoisk-dynamic-link.user.js
 // ==/UserScript==
 
 (function () {
