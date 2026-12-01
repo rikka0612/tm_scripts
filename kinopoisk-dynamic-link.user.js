@@ -1,8 +1,9 @@
+
 // ==UserScript==
 // @name         Динамическая ссылка со страницы Кинопоиска
 // @namespace    http://tampermonkey.net
-// @version      1.1
-// @description  Добавляет на страницу фильма или сериала кнопку с динамической ссылкой на внешний ресурс
+// @version      2.1
+// @description  Добавляет динамическую кнопку перехода на внешний ресурс со страниц фильмов и сериалов
 // @author       Вы
 // @match        *://*.kinopoisk.ru/*
 // @match        *://kinopoisk.ru/*
@@ -10,69 +11,237 @@
 // @grant        none
 // ==/UserScript==
 
-(function() {
+(function () {
     'use strict';
 
-    const TARGET_ORIGIN = 'https://kinokino.red';
-    const BUTTON_ID = 'kp-custom-external-link';
+    // Защита от повторной инициализации скрипта
+    if (window.__kpExternalLinkInitialized) return;
+    window.__kpExternalLinkInitialized = true;
 
-    function updateOrCreateButton() {
-        if (!document.body) return;
-
-        const currentPath = window.location.pathname;
-        let btn = document.getElementById(BUTTON_ID);
-
-        // Проверяем, что открыта страница фильма или сериала (/film/123/ или /series/123/)
-        const match = currentPath.match(/^\/(film|series)\/\d+\/?/);
-
-        if (!match) {
-            if (btn) btn.remove();
-            return;
+    const CONFIG = {
+        targetOrigin: 'https://kinokino.red',
+        buttonId: 'kp-custom-external-link',
+        buttonText: 'Смотреть ↗',
+        position: {
+            bottom: '24px',
+            right: '24px'
         }
+    };
 
-        const cleanPath = match[0].endsWith('/') ? match[0] : match[0] + '/';
+    let observer = null;
 
-        if (!btn) {
-            btn = document.createElement('a');
-            btn.id = BUTTON_ID;
-            btn.target = '_blank';
-            btn.rel = 'noopener noreferrer';
-            btn.textContent = 'Смотреть ↗';
+    /**
+     * Получает ссылку на фильм или сериал.
+     * Поддерживает:
+     * /film/123/
+     * /series/123/
+     */
+    function getTargetUrl() {
+        try {
+            const url = new URL(window.location.href);
 
-            Object.assign(btn.style, {
-                position: 'fixed',
-                bottom: '24px',
-                right: '24px',
-                zIndex: '2147483647',
-                padding: '12px 18px',
-                backgroundColor: '#ff5500',
-                color: '#ffffff',
-                borderRadius: '8px',
-                textDecoration: 'none',
-                fontFamily: 'system-ui, -apple-system, sans-serif',
-                fontSize: '14px',
-                fontWeight: '600',
-                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.25)',
-                transition: 'background-color 0.2s ease'
-            });
+            const match = url.pathname.match(
+                /^\/(film|series)\/(\d+)\/?$/
+            );
 
-            btn.addEventListener('mouseenter', () => {
-                btn.style.backgroundColor = '#e04b00';
-            });
-            btn.addEventListener('mouseleave', () => {
-                btn.style.backgroundColor = '#ff5500';
-            });
+            if (!match) return null;
 
-            document.body.appendChild(btn);
-        }
+            const [, type, id] = match;
 
-        const targetUrl = TARGET_ORIGIN + cleanPath;
-        if (btn.href !== targetUrl) {
-            btn.href = targetUrl;
+            return `${CONFIG.targetOrigin}/${type}/${id}/`;
+
+        } catch (error) {
+            console.error('[KP Link] Ошибка URL:', error);
+            return null;
         }
     }
 
-    // Периодическая проверка защищает от удаления кнопки при перерисовке React-дерева и смене SPA-роутов
-    updateOrCreateButton();
-    setInterval(updateOrCreateButton, 1000);
+    /**
+     * Создает кнопку.
+     */
+    function createButton() {
+        const host = document.createElement('div');
+        host.id = CONFIG.buttonId;
+
+        const shadow = host.attachShadow({
+            mode: 'closed'
+        });
+
+        const style = document.createElement('style');
+
+        style.textContent = `
+            :host {
+                all: initial;
+                position: fixed;
+                bottom: ${CONFIG.position.bottom};
+                right: ${CONFIG.position.right};
+                z-index: 2147483647;
+                display: block;
+                font-family: system-ui, -apple-system, sans-serif;
+            }
+
+            a {
+                display: inline-block;
+                box-sizing: border-box;
+                padding: 12px 18px;
+                background: #ff5500;
+                color: #ffffff;
+                border-radius: 8px;
+                text-decoration: none;
+                font-size: 14px;
+                font-weight: 600;
+                line-height: 1.4;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+                transition: background-color 0.2s ease,
+                            transform 0.2s ease;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+
+            a:hover {
+                background: #e04b00;
+                transform: translateY(-2px);
+            }
+
+            a:focus-visible {
+                outline: 3px solid #ffffff;
+                outline-offset: 3px;
+            }
+
+            @media (max-width: 600px) {
+                :host {
+                    bottom: 16px;
+                    right: 16px;
+                }
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                a {
+                    transition: none;
+                }
+            }
+        `;
+
+        const link = document.createElement('a');
+
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = CONFIG.buttonText;
+        link.setAttribute(
+            'aria-label',
+            'Смотреть на внешнем ресурсе'
+        );
+
+        shadow.append(style, link);
+
+        // Сохраняем ссылку для последующего обновления
+        host._kpLink = link;
+
+        return host;
+    }
+
+    /**
+     * Обновляет кнопку в зависимости от текущей страницы.
+     */
+    function updateButton() {
+        if (!document.body) return;
+
+        const targetUrl = getTargetUrl();
+
+        let button = document.getElementById(CONFIG.buttonId);
+
+        // Если открыта не страница фильма или сериала
+        if (!targetUrl) {
+            if (button) button.remove();
+            return;
+        }
+
+        // Создаем кнопку, если ее нет
+        if (!button) {
+            button = createButton();
+            document.body.appendChild(button);
+        }
+
+        // Проверяем наличие внутренней ссылки
+        if (!button._kpLink) {
+            button.remove();
+            button = createButton();
+            document.body.appendChild(button);
+        }
+
+        // Обновляем URL только при необходимости
+        if (button._kpLink.href !== targetUrl) {
+            button._kpLink.href = targetUrl;
+        }
+    }
+
+    /**
+     * Следит за изменениями DOM.
+     * Восстанавливает кнопку, если сайт удалил ее.
+     */
+    function observePage() {
+        if (observer) {
+            observer.disconnect();
+        }
+
+        observer = new MutationObserver(() => {
+            updateButton();
+        });
+
+        observer.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    /**
+     * Отслеживает переходы между страницами без перезагрузки.
+     */
+    function observeNavigation() {
+        const originalPushState = history.pushState;
+        const originalReplaceState = history.replaceState;
+
+        history.pushState = function (...args) {
+            const result = Reflect.apply(
+                originalPushState,
+                this,
+                args
+            );
+
+            queueMicrotask(updateButton);
+
+            return result;
+        };
+
+        history.replaceState = function (...args) {
+            const result = Reflect.apply(
+                originalReplaceState,
+                this,
+                args
+            );
+
+            queueMicrotask(updateButton);
+
+            return result;
+        };
+
+        window.addEventListener('popstate', updateButton);
+        window.addEventListener('hashchange', updateButton);
+    }
+
+    /**
+     * Запуск скрипта.
+     */
+    function init() {
+        updateButton();
+        observePage();
+        observeNavigation();
+
+        console.log(
+            '[KP Link] Скрипт успешно запущен.'
+        );
+    }
+
+    init();
+
 })();
