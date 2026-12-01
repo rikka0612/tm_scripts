@@ -1,4 +1,3 @@
-
 // ==UserScript==
 // @name         Динамическая ссылка со страницы Кинопоиска
 // @namespace    https://github.com/rikka0612/tm_scripts/
