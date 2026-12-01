@@ -1,4 +1,3 @@
-
 // ==UserScript==
 // @name         Kinopoisk Dynamic External Link
 // @namespace    https://github.com/rikka0612/tm_scripts/
