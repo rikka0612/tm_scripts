@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         Kinopoisk Dynamic External Link
 // @namespace    https://github.com/rikka0612/tm_scripts/
-// @version      2.2
+// @version      2.3
 // @description  Adds a dynamic button linking to an external resource on movie and TV series pages
 // @author       rikka0612
 // @match        *://*.kinopoisk.ru/*
