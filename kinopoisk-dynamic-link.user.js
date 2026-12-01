@@ -1,9 +1,10 @@
+
 // ==UserScript==
-// @name         Динамическая ссылка со страницы Кинопоиска
+// @name         Kinopoisk Dynamic External Link
 // @namespace    https://github.com/rikka0612/tm_scripts/
 // @version      2.2
-// @description  Добавляет динамическую кнопку перехода на внешний ресурс со страниц фильмов и сериалов
-// @author       Вы
+// @description  Adds a dynamic button linking to an external resource on movie and TV series pages
+// @author       rikka0612
 // @match        *://*.kinopoisk.ru/*
 // @match        *://kinopoisk.ru/*
 // @run-at       document-idle
@@ -15,7 +16,7 @@
 (function () {
     'use strict';
 
-    // Защита от повторной инициализации скрипта
+    // Prevent multiple script initializations
     if (window.__kpExternalLinkInitialized) return;
     window.__kpExternalLinkInitialized = true;
 
@@ -32,8 +33,8 @@
     let observer = null;
 
     /**
-     * Получает ссылку на фильм или сериал.
-     * Поддерживает:
+     * Gets the URL of the current movie or TV series.
+     * Supported URL formats:
      * /film/123/
      * /series/123/
      */
@@ -50,15 +51,14 @@
             const [, type, id] = match;
 
             return `${CONFIG.targetOrigin}/${type}/${id}/`;
-
         } catch (error) {
-            console.error('[KP Link] Ошибка URL:', error);
+            console.error('[KP Link] URL error:', error);
             return null;
         }
     }
 
     /**
-     * Создает кнопку.
+     * Creates the external link button.
      */
     function createButton() {
         const host = document.createElement('div');
@@ -69,7 +69,6 @@
         });
 
         const style = document.createElement('style');
-
         style.textContent = `
             :host {
                 all: initial;
@@ -128,6 +127,7 @@
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = CONFIG.buttonText;
+
         link.setAttribute(
             'aria-label',
             'Смотреть на внешнем ресурсе'
@@ -135,14 +135,14 @@
 
         shadow.append(style, link);
 
-        // Сохраняем ссылку для последующего обновления
+        // Store the link reference for subsequent updates
         host._kpLink = link;
 
         return host;
     }
 
     /**
-     * Обновляет кнопку в зависимости от текущей страницы.
+     * Updates the button depending on the current page.
      */
     function updateButton() {
         if (!document.body) return;
@@ -151,34 +151,34 @@
 
         let button = document.getElementById(CONFIG.buttonId);
 
-        // Если открыта не страница фильма или сериала
+        // Remove the button if the current page is not a movie or TV series page
         if (!targetUrl) {
             if (button) button.remove();
             return;
         }
 
-        // Создаем кнопку, если ее нет
+        // Create the button if it does not exist
         if (!button) {
             button = createButton();
             document.body.appendChild(button);
         }
 
-        // Проверяем наличие внутренней ссылки
+        // Check whether the internal link reference exists
         if (!button._kpLink) {
             button.remove();
             button = createButton();
             document.body.appendChild(button);
         }
 
-        // Обновляем URL только при необходимости
+        // Update the URL only when necessary
         if (button._kpLink.href !== targetUrl) {
             button._kpLink.href = targetUrl;
         }
     }
 
     /**
-     * Следит за изменениями DOM.
-     * Восстанавливает кнопку, если сайт удалил ее.
+     * Monitors DOM changes.
+     * Restores the button if it is removed by the website.
      */
     function observePage() {
         if (observer) {
@@ -196,7 +196,7 @@
     }
 
     /**
-     * Отслеживает переходы между страницами без перезагрузки.
+     * Tracks navigation between pages without a full page reload.
      */
     function observeNavigation() {
         const originalPushState = history.pushState;
@@ -222,7 +222,6 @@
             );
 
             queueMicrotask(updateButton);
-
             return result;
         };
 
@@ -231,7 +230,7 @@
     }
 
     /**
-     * Запуск скрипта.
+     * Initializes the script.
      */
     function init() {
         updateButton();
@@ -239,7 +238,7 @@
         observeNavigation();
 
         console.log(
-            '[KP Link] Скрипт успешно запущен.'
+            '[KP Link] Script successfully initialized.'
         );
     }
 
