@@ -34,14 +34,6 @@ Automatically detects Kinopoisk-based video player mirrors and cleans up their i
 4. Tampermonkey will automatically detect the script and offer to install it.
 5. Confirm the installation.
 
-## 🔄 Updates
-
-Scripts include automatic update URLs pointing to this repository.
-
-Tampermonkey periodically checks for new versions and installs updates automatically according to your extension settings.
-
-You can also manually check for updates in the Tampermonkey dashboard.
-
 ## ⚠️ Disclaimer
 
 - These scripts are provided as-is, without any warranty.
