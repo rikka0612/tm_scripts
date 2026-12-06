@@ -45,13 +45,11 @@ Automatically detects Kinopoisk-based video player mirrors and cleans up their i
 
 ## 🚀 Installation
 
-1. Install [Tampermonkey](https://www.tampermonkey.net/) in your browser.
-2. Choose a script from the list above.
-3. Click the **Install Script** link.
-4. Tampermonkey will open the installation page.
-5. Click **Install** to add the script to your browser.
-
-That's it! The script will run automatically on supported pages.
+1. Install [Tampermonkey](https://www.tampermonkey.net/) for your browser.
+2. Open the desired `.user.js` file from this repository.
+3. Click **Raw**.
+4. Tampermonkey will automatically detect the script and offer to install it.
+5. Confirm the installation.
 
 ## 🔄 Updates
 
