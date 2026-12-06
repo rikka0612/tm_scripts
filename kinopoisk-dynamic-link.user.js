@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Kinopoisk Dynamic External Link
-// @namespace    https://github.com/rikka0612/tm_scripts/
-// @version      2.3
-// @description  Adds a dynamic button linking to an external resource on movie and TV series pages
+// @namespace    https://github.com
+// @version      4.0
+// @description  Adds a dynamic button linking to an external resource inline to the left of the "Буду смотреть" button
 // @author       rikka0612
 // @match        *://*.kinopoisk.ru/*
 // @match        *://kinopoisk.ru/*
@@ -15,7 +15,6 @@
 (function () {
     'use strict';
 
-    // Prevent multiple script initializations
     if (window.__kpExternalLinkInitialized) return;
     window.__kpExternalLinkInitialized = true;
 
@@ -23,224 +22,258 @@
         targetOrigin: 'https://kinokino.red',
         buttonId: 'kp-custom-external-link',
         buttonText: 'Смотреть ↗',
-        position: {
-            bottom: '24px',
-            right: '24px'
-        }
+        iconPattern: /(?:M18\.7(?:\s|%20)9V6\.2h3\.05|M5\.25(?:\s|%20)3\.75h13\.5v17\.25)/
     };
 
-    let observer = null;
+    const PATH_REGEX = /^\/(film|series)\/(\d+)\/?$/;
 
-    /**
-     * Gets the URL of the current movie or TV series.
-     * Supported URL formats:
-     * /film/123/
-     * /series/123/
-     */
+    let host = null;
+    let link = null;
+    let rafId = 0;
+    let syncedUrl = '';
+
     function getTargetUrl() {
-        try {
-            const url = new URL(window.location.href);
-
-            const match = url.pathname.match(
-                /^\/(film|series)\/(\d+)\/?$/
-            );
-
-            if (!match) return null;
-
-            const [, type, id] = match;
-
-            return `${CONFIG.targetOrigin}/${type}/${id}/`;
-        } catch (error) {
-            console.error('[KP Link] URL error:', error);
-            return null;
-        }
+        const match = location.pathname.match(PATH_REGEX);
+        return match ? `${CONFIG.targetOrigin}/${match[1]}/${match[2]}/` : null;
     }
 
-    /**
-     * Creates the external link button.
-     */
-    function createButton() {
-        const host = document.createElement('div');
+    function isVisible(el) {
+        return el && el.offsetWidth > 0 && el.offsetHeight > 0;
+    }
+
+    function hasWatchlistIcon(btn) {
+        const spans = btn.getElementsByTagName('span');
+        for (let i = 0; i < spans.length; i++) {
+            const bg = getComputedStyle(spans[i]).backgroundImage;
+            if (bg && bg.includes('svg+xml') && CONFIG.iconPattern.test(bg)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function findWatchlistBtn() {
+        const buttons = document.getElementsByTagName('button');
+        let fallbackMatch = null;
+
+        // 1. Поиск по видимой надписи "Буду смотреть" на самой кнопке
+        for (let i = 0; i < buttons.length; i++) {
+            const btn = buttons[i];
+            if (!isVisible(btn)) continue;
+
+            const text = btn.textContent.replace(/\s+/g, ' ').trim().toLowerCase();
+            if (text === 'буду смотреть' || text.startsWith('буду смотреть')) {
+                if (btn.getBoundingClientRect().top < window.innerHeight) return btn;
+                if (!fallbackMatch) fallbackMatch = btn;
+            }
+        }
+        if (fallbackMatch) return fallbackMatch;
+
+        // 2. Если надписи нет — поиск по SVG-иконке закладки (с приоритетом первого экрана)
+        for (let i = 0; i < buttons.length; i++) {
+            const btn = buttons[i];
+            if (!isVisible(btn)) continue;
+
+            if (hasWatchlistIcon(btn)) {
+                if (btn.getBoundingClientRect().top < window.innerHeight) return btn;
+                if (!fallbackMatch) fallbackMatch = btn;
+            }
+        }
+
+        return fallbackMatch;
+    }
+
+    function getButton() {
+        if (host) return host;
+
+        host = document.createElement('div');
         host.id = CONFIG.buttonId;
 
-        const shadow = host.attachShadow({
-            mode: 'closed'
-        });
-
-        const style = document.createElement('style');
-        style.textContent = `
-            :host {
-                all: initial;
-                position: fixed;
-                bottom: ${CONFIG.position.bottom};
-                right: ${CONFIG.position.right};
-                z-index: 2147483647;
-                display: block;
-                font-family: system-ui, -apple-system, sans-serif;
-            }
-
-            a {
-                display: inline-block;
-                box-sizing: border-box;
-                padding: 12px 18px;
-                background: #ff5500;
-                color: #ffffff;
-                border-radius: 8px;
-                text-decoration: none;
-                font-size: 14px;
-                font-weight: 600;
-                line-height: 1.4;
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-                transition: background-color 0.2s ease,
-                            transform 0.2s ease;
-                cursor: pointer;
-                white-space: nowrap;
-            }
-
-            a:hover {
-                background: #e04b00;
-                transform: translateY(-2px);
-            }
-
-            a:focus-visible {
-                outline: 3px solid #ffffff;
-                outline-offset: 3px;
-            }
-
-            @media (max-width: 600px) {
+        const shadow = host.attachShadow({ mode: 'closed' });
+        shadow.innerHTML = `
+            <style>
                 :host {
-                    bottom: 16px;
-                    right: 16px;
+                    all: initial;
+                    display: inline-flex;
+                    align-items: center;
+                    flex-shrink: 0;
+                    font-family: system-ui, -apple-system, sans-serif;
+                    margin-right: var(--mr, 12px);
+                    vertical-align: middle;
+                    --h: 52px;
                 }
-            }
-
-            @media (prefers-reduced-motion: reduce) {
+                :host(.fallback) {
+                    position: fixed;
+                    bottom: 24px;
+                    right: 24px;
+                    z-index: 2147483647;
+                    margin-right: 0;
+                }
+                @keyframes kpPulse {
+                    0%, 100% {
+                        box-shadow: 0 4px 14px rgba(0, 0, 0, .2), 0 0 0 0 rgba(255, 85, 0, .65);
+                    }
+                    50% {
+                        box-shadow: 0 4px 20px rgba(255, 85, 0, .55), 0 0 0 8px rgba(255, 85, 0, 0);
+                    }
+                }
                 a {
-                    transition: none;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    box-sizing: border-box;
+                    height: var(--h);
+                    padding: 0 24px;
+                    background: #ff5500;
+                    color: #fff;
+                    border-radius: 100px;
+                    text-decoration: none;
+                    font-size: 16px;
+                    font-weight: 600;
+                    line-height: 1;
+                    box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+                    transition: transform .1s cubic-bezier(.25, .46, .45, .94), filter .1s ease, background-color .1s ease;
+                    animation: kpPulse 2.4s ease-in-out infinite;
+                    cursor: pointer;
+                    white-space: nowrap;
+                    will-change: transform;
                 }
-            }
+                a:hover {
+                    background: #ff6214;
+                    filter: brightness(1.06);
+                    transform: scale(1.03);
+                    animation-play-state: paused;
+                }
+                a:active {
+                    transform: scale(.98);
+                    filter: brightness(.96);
+                }
+                a:focus-visible {
+                    outline: 3px solid #fff;
+                    outline-offset: 3px;
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    a { transition: none; animation: none; }
+                }
+            </style>
+            <a target="_blank" rel="noopener noreferrer" aria-label="Смотреть на внешнем ресурсе">${CONFIG.buttonText}</a>
         `;
 
-        const link = document.createElement('a');
-
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = CONFIG.buttonText;
-
-        link.setAttribute(
-            'aria-label',
-            'Смотреть на внешнем ресурсе'
-        );
-
-        shadow.append(style, link);
-
-        // Store the link reference for subsequent updates
-        host._kpLink = link;
-
+        link = shadow.querySelector('a');
         return host;
     }
 
-    /**
-     * Updates the button depending on the current page.
-     */
-    function updateButton() {
+    function sync() {
+        rafId = 0;
         if (!document.body) return;
 
+        const currentHref = location.href;
         const targetUrl = getTargetUrl();
 
-        let button = document.getElementById(CONFIG.buttonId);
-
-        // Remove the button if the current page is not a movie or TV series page
         if (!targetUrl) {
-            if (button) button.remove();
+            if (host?.isConnected) host.remove();
+            syncedUrl = '';
             return;
         }
 
-        // Create the button if it does not exist
-        if (!button) {
-            button = createButton();
-            document.body.appendChild(button);
+        getButton();
+        if (link.href !== targetUrl) link.href = targetUrl;
+
+        const targetBtn = findWatchlistBtn();
+
+        if (targetBtn) {
+            const parent = targetBtn.parentElement;
+            const grandParent = parent?.parentElement;
+
+            let nativeChildrenCount = 0;
+            if (parent) {
+                for (let i = 0; i < parent.children.length; i++) {
+                    if (parent.children[i] !== host) nativeChildrenCount++;
+                }
+            }
+
+            const isWrapped = nativeChildrenCount === 1 && grandParent && getComputedStyle(grandParent).display.includes('flex');
+            const insertBeforeEl = isWrapped ? parent : targetBtn;
+            const row = isWrapped ? grandParent : parent;
+
+            if (row) {
+                host.classList.remove('fallback');
+
+                const h = Math.round(targetBtn.offsetHeight);
+                if (h >= 36 && h <= 72) host.style.setProperty('--h', `${h}px`);
+
+                const rowStyle = getComputedStyle(row);
+                if (!rowStyle.display.includes('flex') || rowStyle.flexDirection === 'column') {
+                    Object.assign(row.style, { display: 'flex', alignItems: 'center', flexWrap: 'wrap' });
+                    host.style.setProperty('--mr', '12px');
+                } else {
+                    const gap = parseFloat(rowStyle.columnGap);
+                    host.style.setProperty('--mr', gap > 0 ? '0px' : '12px');
+                }
+
+                if (host.nextElementSibling !== insertBeforeEl) {
+                    row.insertBefore(host, insertBeforeEl);
+                }
+
+                syncedUrl = currentHref;
+                return;
+            }
         }
 
-        // Check whether the internal link reference exists
-        if (!button._kpLink) {
-            button.remove();
-            button = createButton();
-            document.body.appendChild(button);
-        }
-
-        // Update the URL only when necessary
-        if (button._kpLink.href !== targetUrl) {
-            button._kpLink.href = targetUrl;
-        }
+        host.classList.add('fallback');
+        host.style.removeProperty('--h');
+        host.style.removeProperty('--mr');
+        if (host.parentNode !== document.body) document.body.appendChild(host);
     }
 
-    /**
-     * Monitors DOM changes.
-     * Restores the button if it is removed by the website.
-     */
-    function observePage() {
-        if (observer) {
-            observer.disconnect();
+    function scheduleSync() {
+        if (!rafId) rafId = requestAnimationFrame(sync);
+    }
+
+    function onRouteChange() {
+        if (host?.isConnected) host.remove();
+        syncedUrl = '';
+        scheduleSync();
+    }
+
+    const observer = new MutationObserver((mutations) => {
+        if (syncedUrl === location.href && host?.isConnected && !host.classList.contains('fallback')) {
+            return;
         }
 
-        observer = new MutationObserver(() => {
-            updateButton();
-        });
+        for (let i = 0; i < mutations.length; i++) {
+            const m = mutations[i];
+            if (m.type === 'attributes' || m.addedNodes.length > 0) {
+                scheduleSync();
+                break;
+            }
+        }
+    });
 
-        observer.observe(document.documentElement, {
-            childList: true,
-            subtree: true
-        });
-    }
-
-    /**
-     * Tracks navigation between pages without a full page reload.
-     */
-    function observeNavigation() {
-        const originalPushState = history.pushState;
-        const originalReplaceState = history.replaceState;
-
-        history.pushState = function (...args) {
-            const result = Reflect.apply(
-                originalPushState,
-                this,
-                args
-            );
-
-            queueMicrotask(updateButton);
-
-            return result;
-        };
-
-        history.replaceState = function (...args) {
-            const result = Reflect.apply(
-                originalReplaceState,
-                this,
-                args
-            );
-
-            queueMicrotask(updateButton);
-            return result;
-        };
-
-        window.addEventListener('popstate', updateButton);
-        window.addEventListener('hashchange', updateButton);
-    }
-
-    /**
-     * Initializes the script.
-     */
     function init() {
-        updateButton();
-        observePage();
-        observeNavigation();
+        sync();
 
-        console.log(
-            '[KP Link] Script successfully initialized.'
-        );
+        if (document.body) {
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style']
+            });
+        }
+
+        for (const method of ['pushState', 'replaceState']) {
+            const orig = history[method];
+            history[method] = function (...args) {
+                const res = orig.apply(this, args);
+                onRouteChange();
+                return res;
+            };
+        }
+
+        window.addEventListener('popstate', onRouteChange);
+        window.addEventListener('hashchange', onRouteChange);
     }
 
     init();
-
 })();
